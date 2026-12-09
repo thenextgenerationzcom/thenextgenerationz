@@ -13,6 +13,9 @@
     record: '/ko/record', rimg: '/ko/record#styles', rbtn: '/ko/record#styles', rend: '/ko/record#apply', rhome: '/ko/', rseries: '/ko/#series',
     // f로 시작하면 첫 발송(한 번도 메일을 받지 않은 의원)
     fimg: '/ko/record#styles', fstyle: '/ko/record#styles', fbtn: '/ko/session', ftext: '/ko/session', fcode: '/ko/poli-code', fseries: '/ko/#series', fhome: '/ko/',
+    // s로 시작하면 스타일 메일(45~54세 · 12/14~) — 미리 보기 네 가지와 버튼
+    slbfw: '/poli-home/demo/lbfw/', slmfh: '/poli-home/demo/lmfh/', srbfh: '/poli-home/demo/rbfh/', srmtw: '/poli-home/demo/rmtw/',
+    sall: '/ko/record#styles', scode: '/ko/poli-code', shome: '/ko/',
     // 사전 설문(구글 폼) — 의원별 링크로 누가 열었는지 「클릭 기록」에 남김
     survey: 'https://docs.google.com/forms/d/e/1FAIpQLSdDlwnb3LKtL_Af_fn_ByGFPy5RPyN-p3N_TCR2YlaNyCZcfA/viewform' };
   var q = new URLSearchParams(location.search);
@@ -29,7 +32,7 @@
   if (/^https?:/.test(dest)) { location.replace(dest); return; }
   var hash = '', hi = dest.indexOf('#');
   if (hi >= 0) { hash = dest.slice(hi); dest = dest.slice(0, hi); }
-  var utm = /^r/.test(to) ? 'email3' : /^f/.test(to) ? 'email4' : 'email';
+  var utm = /^r/.test(to) ? 'email3' : /^f/.test(to) ? 'email4' : /^s(lbfw|lmfh|rbfh|rmtw|all|code|home)$/.test(to) ? 'email5' : 'email';
   location.replace(dest + (k ? (dest.indexOf('?') < 0 ? '?' : '&') + 'utm=' + utm : '') + hash);
 })();
 </script>
