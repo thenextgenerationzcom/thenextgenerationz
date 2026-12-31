@@ -10,6 +10,7 @@ import { createHash } from 'crypto';
 const RURL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const RTOK = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
 const SALT = process.env.ANALYTICS_SALT || 'tng-default-salt';
+const KEEP = 730 * 86400; // 날짜별 통계 보관 기간: 2년 (2026-12-31부터, 이전에는 60일)
 const GAS_URL = 'https://script.google.com/macros/s/AKfycbxyPbRd6t4u9GRV0UEAmHYKAM4ygTGIs_9qAtHQZHak9jux80dsVCsu5z6iUF80a3EkxA/exec';
 
 async function pipeline(cmds) {
@@ -287,9 +288,9 @@ export default async function handler(req, res) {
         cmds.push(['HINCRBY', 'a:h:' + date, 'bot:' + botReason, 1]);
         cmds.push(['LPUSH', 'a:botlog:' + date, rec]);
         cmds.push(['LTRIM', 'a:botlog:' + date, 0, 149]);
-        cmds.push(['EXPIRE', 'a:bot:' + date, 60 * 86400]);
-        cmds.push(['EXPIRE', 'a:h:' + date, 60 * 86400]);
-        cmds.push(['EXPIRE', 'a:botlog:' + date, 60 * 86400]);
+        cmds.push(['EXPIRE', 'a:bot:' + date, KEEP]);
+        cmds.push(['EXPIRE', 'a:h:' + date, KEEP]);
+        cmds.push(['EXPIRE', 'a:botlog:' + date, KEEP]);
       }
       if (cmds.length) await pipeline(cmds);
       return res.status(200).json({ ok: true, bot: true });
@@ -306,7 +307,7 @@ export default async function handler(req, res) {
           const short = label.replace(' 신청서 제출', ' 신청').replace('일정 예약 완료', '예약').replace(' 제출', '');
           cmds.push(['HINCRBY', 'a:h:' + date, 'cvsrc:' + short + ' ← ' + src, 1]);
         }
-        cmds.push(['EXPIRE', 'a:h:' + date, 60 * 86400]);
+        cmds.push(['EXPIRE', 'a:h:' + date, KEEP]);
         await pipeline(cmds);
       }
       return res.status(200).json({ ok: true });
@@ -319,7 +320,7 @@ export default async function handler(req, res) {
         const dim = evType === 'menu' ? 'menu:' : 'out:';
         await pipeline([
           ['HINCRBY', 'a:h:' + date, dim + label, 1],
-          ['EXPIRE', 'a:h:' + date, 60 * 86400],
+          ['EXPIRE', 'a:h:' + date, KEEP],
         ]);
       }
       return res.status(200).json({ ok: true });
@@ -345,9 +346,9 @@ export default async function handler(req, res) {
     cmds.push(['HINCRBY', 'a:h:' + date, 'dev:' + dev, 1]);
     if (secBrowser) cmds.push(['HINCRBY', 'a:h:' + date, 'sec:보안 브라우저(메일 유입)', 1]);
     if (country) cmds.push(['HINCRBY', 'a:h:' + date, 'rg:' + regionLabel(country, city, region), 1]);
-    cmds.push(['EXPIRE', 'a:pv:' + date, 60 * 86400]);
-    cmds.push(['EXPIRE', 'a:uv:' + date, 60 * 86400]);
-    cmds.push(['EXPIRE', 'a:h:' + date, 60 * 86400]);
+    cmds.push(['EXPIRE', 'a:pv:' + date, KEEP]);
+    cmds.push(['EXPIRE', 'a:uv:' + date, KEEP]);
+    cmds.push(['EXPIRE', 'a:h:' + date, KEEP]);
 
     // 방문 흐름: 세션 번호(브라우저 탭을 닫으면 사라지는 임의 값)별로 본 페이지를 순서대로 이어 붙인다
     const sid = String(ev.s || '').replace(/[^a-z0-9]/gi, '').slice(0, 12);
@@ -372,7 +373,7 @@ export default async function handler(req, res) {
         };
         cmds.push(['LPUSH', 'a:log:' + date, JSON.stringify(rec)]);
         cmds.push(['LTRIM', 'a:log:' + date, 0, 299]);
-        cmds.push(['EXPIRE', 'a:log:' + date, 60 * 86400]);
+        cmds.push(['EXPIRE', 'a:log:' + date, KEEP]);
       }
     }
 

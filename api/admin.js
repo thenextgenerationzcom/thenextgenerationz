@@ -6,7 +6,7 @@
 //   ADMIN_KEY                            — 관리자 인증 키
 //
 // 공개 action:  list, get, img
-// 관리자 action: all, save, remove, uploadimg, overview, inbox, inboxadd, inboxmark, inboxdel, sched, schedsave  (ADMIN_KEY 필요)
+// 관리자 action: all, save, remove, uploadimg, overview, statskeep, inbox, inboxadd, inboxmark, inboxdel, sched, schedsave  (ADMIN_KEY 필요)
 
 const RURL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const RTOK = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -78,6 +78,7 @@ const DC_CITIES = [
 ];
 // 기간 합계를 보여줄 전환 라벨
 const CV_TOTALS = ['워크숍 신청서 제출', '기록 신청서 제출', '출판 신청서 제출', '일정 예약 완료'];
+const KEEP_DAYS = 730; // 날짜별 통계 보관 기간 (api/track.js 의 KEEP 과 같은 값)
 function kstDate(offsetDays) {
   const now = new Date(Date.now() + 9 * 3600 * 1000 + (offsetDays || 0) * 86400000);
   return now.toISOString().slice(0, 10); // YYYY-MM-DD (KST 기준)
@@ -375,7 +376,7 @@ export default async function handler(req, res) {
 
     // 관리자: 통계 개요
     if (action === 'overview') {
-      const days = Math.min(Math.max(Number(req.query.days) || 14, 1), 90);
+      const days = Math.min(Math.max(Number(req.query.days) || 14, 1), KEEP_DAYS);
       const dates = [];
       for (let i = days - 1; i >= 0; i--) dates.push(kstDate(-i));
 
@@ -479,6 +480,25 @@ export default async function handler(req, res) {
 
       res.setHeader('Cache-Control', 'no-store');
       return res.status(200).json({ trend, detailDate, dims, selPv: sel.pv, selUv: sel.uv, botCount, dates, cvTotals, days, visits, botLog });
+    }
+
+    // 이미 쌓인 날짜별 통계의 보관 기간을 2년으로 늘린다 (예전 60일 기한이 붙은 기록용). 숫자는 바꾸지 않는다.
+    if (action === 'statskeep') {
+      const cmds = [], at = [];
+      for (let i = 0; i < 90; i++) {
+        const d = kstDate(-i);
+        for (const p of ['a:pv:', 'a:uv:', 'a:h:', 'a:bot:', 'a:log:', 'a:botlog:']) {
+          cmds.push(['EXPIRE', p + d, (KEEP_DAYS - i) * 86400]); at.push(d);
+        }
+      }
+      const r = await pipeline(cmds);
+      const touched = at.filter((d, i) => Number((r[i] || {}).result) === 1);
+      const chk = await pipeline([...new Set(touched)].map((d) => ['TTL', 'a:h:' + d]));
+      const left = chk.map((x) => Math.round((Number((x || {}).result) || 0) / 86400));
+      return res.status(200).json({
+        ok: true, keys: touched.length, days: new Set(touched).size,
+        oldest: touched[touched.length - 1] || '', minDaysLeft: left.length ? Math.min(...left) : 0,
+      });
     }
 
     return res.status(400).json({ error: 'unknown action' });
