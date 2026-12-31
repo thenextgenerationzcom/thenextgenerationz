@@ -354,7 +354,7 @@ export default async function handler(req, res) {
     const sid = String(ev.s || '').replace(/[^a-z0-9]/gi, '').slice(0, 12);
     if (sid) {
       cmds.push(['APPEND', 'a:sj:' + sid, (ev.en === '1' ? '' : ' › ') + path]);
-      cmds.push(['EXPIRE', 'a:sj:' + sid, 3 * 86400]);
+      cmds.push(['EXPIRE', 'a:sj:' + sid, KEEP]); // 2026-12-31부터 2년 (이전에는 3일)
     }
 
     if (ev.en === '1') {

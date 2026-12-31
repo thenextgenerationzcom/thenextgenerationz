@@ -377,14 +377,22 @@ export default async function handler(req, res) {
     // 관리자: 통계 개요
     if (action === 'overview') {
       const days = Math.min(Math.max(Number(req.query.days) || 14, 1), KEEP_DAYS);
+      // 기간의 마지막 날 (기본: 오늘). 지난 날짜를 볼 때 관리자 화면이 end 를 보낸다.
+      const today = kstDate(0);
+      let back = 0;
+      const end = (req.query.end || '').toString();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+        const diff = Math.round((Date.parse(today) - Date.parse(end)) / 86400000);
+        if (diff > 0) back = Math.min(diff, KEEP_DAYS);
+      }
       const dates = [];
-      for (let i = days - 1; i >= 0; i--) dates.push(kstDate(-i));
+      for (let i = days - 1; i >= 0; i--) dates.push(kstDate(-back - i));
 
-      // 상세를 볼 날짜 (기본: 오늘). 최근 days 범위 안에 있어야 함.
-      const todayStr = dates[dates.length - 1];
+      // 상세를 볼 날짜 (기본: 기간의 마지막 날). 보는 기간 안에 있어야 함.
+      const lastStr = dates[dates.length - 1];
       let detailDate = (req.query.date || '').toString();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(detailDate) || dates.indexOf(detailDate) < 0) {
-        detailDate = todayStr;
+        detailDate = lastStr;
       }
 
       const cmds = [];
@@ -479,7 +487,7 @@ export default async function handler(req, res) {
       const sel = trend.find((t) => t.date === detailDate) || { pv: 0, uv: 0 };
 
       res.setHeader('Cache-Control', 'no-store');
-      return res.status(200).json({ trend, detailDate, dims, selPv: sel.pv, selUv: sel.uv, botCount, dates, cvTotals, days, visits, botLog });
+      return res.status(200).json({ trend, today, detailDate, dims, selPv: sel.pv, selUv: sel.uv, botCount, dates, cvTotals, days, visits, botLog });
     }
 
     // 이미 쌓인 날짜별 통계의 보관 기간을 2년으로 늘린다 (예전 60일 기한이 붙은 기록용). 숫자는 바꾸지 않는다.
@@ -495,8 +503,14 @@ export default async function handler(req, res) {
       const touched = at.filter((d, i) => Number((r[i] || {}).result) === 1);
       const chk = await pipeline([...new Set(touched)].map((d) => ['TTL', 'a:h:' + d]));
       const left = chk.map((x) => Math.round((Number((x || {}).result) || 0) / 86400));
+      // 방문별 이동 경로 (예전 3일 기한이 붙은 것): 최근 방문 기록의 세션 번호로 찾아 늘린다
+      const lr = await pipeline([0, 1, 2, 3, 4].map((i) => ['LRANGE', 'a:log:' + kstDate(-i), 0, 299]));
+      const sids = [...new Set(lr.flatMap((x) => (x || {}).result || [])
+        .map((x) => { try { return JSON.parse(x).s; } catch (e) { return ''; } }).filter(Boolean))];
+      const sr = sids.length ? await pipeline(sids.map((x) => ['EXPIRE', 'a:sj:' + x, KEEP_DAYS * 86400])) : [];
+      const paths = sr.filter((x) => Number((x || {}).result) === 1).length;
       return res.status(200).json({
-        ok: true, keys: touched.length, days: new Set(touched).size,
+        ok: true, keys: touched.length, days: new Set(touched).size, paths,
         oldest: touched[touched.length - 1] || '', minDaysLeft: left.length ? Math.min(...left) : 0,
       });
     }
