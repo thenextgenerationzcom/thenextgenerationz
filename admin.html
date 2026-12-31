@@ -98,7 +98,7 @@ button{font-family:var(--sans);cursor:pointer}
 @media (max-width:900px){.stat-row{grid-template-columns:repeat(2,1fr)}}
 @media (max-width:560px){.stat-row{grid-template-columns:repeat(2,1fr)}}
 .stat-card{background:var(--panel);border:1px solid var(--bdr);border-radius:8px;padding:18px 20px}
-.stat-card .label{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-dim);margin-bottom:8px}
+.stat-card .label{word-break:keep-all;font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-dim);margin-bottom:8px}
 .stat-card .value{font-size:28px;font-weight:700;letter-spacing:-0.03em}
 .panel{background:var(--panel);border:1px solid var(--bdr);border-radius:8px;padding:20px;margin-bottom:16px}
 .panel h3{font-size:14px;font-weight:600;margin-bottom:14px;letter-spacing:-0.02em}
@@ -159,10 +159,18 @@ button{font-family:var(--sans);cursor:pointer}
 .help summary{cursor:pointer;font-weight:600;font-size:14px;color:var(--ink)}
 .help ul{margin:8px 0 0 18px}
 .date-picker{display:flex;align-items:center;gap:10px;margin:0 0 16px;flex-wrap:wrap}
-.date-picker select{background:#fff;border:1px solid var(--bdr);color:var(--ink);padding:7px 12px;border-radius:4px;font-size:13px;font-family:var(--sans);outline:none;cursor:pointer}
-.date-picker select:focus{border-color:var(--m)}
+.date-nav{display:inline-flex}
+.date-nav button,.date-nav input{background:#fff;border:1px solid var(--bdr);color:var(--ink);height:36px;font-size:14px;font-family:var(--sans);outline:none}
+.date-nav button{width:36px;font-size:18px;line-height:1}
+.date-nav button:first-child{border-radius:4px 0 0 4px;border-right:none}
+.date-nav button:last-child{border-radius:0 4px 4px 0;border-left:none}
+.date-nav input{padding:0 10px;min-width:140px;cursor:pointer}
+.date-nav button:hover:not(:disabled){background:var(--panel2)}
+.date-nav button:focus-visible,.date-nav input:focus{border-color:var(--m);box-shadow:0 0 0 1px var(--m)}
+.date-nav button:disabled,#dateToday:disabled{color:var(--ink-dim);cursor:default;opacity:.55}
+#dateToday{height:36px;padding:0 14px;font-size:13px}
 .trend .bar{cursor:pointer}
-.trend .bar.sel{background:var(--m)}
+.trend .bar.sel,.trend .bar.sel:hover{background:var(--ink)}
 
 /* 글 목록 */
 .post-item{display:flex;align-items:center;gap:12px;padding:14px 16px;background:var(--panel);border:1px solid var(--bdr);border-radius:6px;margin-bottom:8px}
@@ -229,14 +237,19 @@ button{font-family:var(--sans);cursor:pointer}
   <div class="wrap" id="tab-dash">
     <div class="stat-row" id="statRow"></div>
     <div class="panel">
-      <h3>최근 14일 방문 추이</h3>
+      <h3 id="trendTitle">최근 14일 방문 추이</h3>
       <div class="trend" id="trendBars"></div>
       <div class="trend-labels" id="trendLabels"></div>
-      <div class="muted" style="margin-top:8px">막대: 페이지뷰(PV) · 막대 위 회색은 순방문(UV) · 날짜를 클릭하면 그날 상세를 봅니다</div>
+      <div class="muted" style="margin-top:8px">막대: 페이지뷰(PV) · 짙은 남색 막대: 보고 있는 날짜 · 막대를 누르면 그날 상세를 봅니다</div>
     </div>
     <div class="date-picker">
       <span class="muted">날짜별 상세</span>
-      <select id="dateSel" onchange="loadDetail(this.value)"></select>
+      <span class="date-nav">
+        <button type="button" id="datePrev" onclick="moveDay(-1)" aria-label="이전 날">‹</button>
+        <input type="date" id="dateSel" aria-label="볼 날짜" onchange="pickDate(this.value)" onblur="this.value=_sel">
+        <button type="button" id="dateNext" onclick="moveDay(1)" aria-label="다음 날">›</button>
+      </span>
+      <button type="button" class="btn btn-sm" id="dateToday" onclick="pickDate(_today)">오늘</button>
       <span class="muted" id="dateSummary"></span>
     </div>
     <div class="panel" style="margin-bottom:16px">
@@ -265,7 +278,7 @@ button{font-family:var(--sans);cursor:pointer}
       <div class="panel wide">
         <h3>방문 기록 <span class="muted" style="font-weight:400">· 선택일 · 방문 1건 = 한 사람이 들어온 1회 (최근 300건)</span></h3>
         <div class="scroll-x"><div id="visitLog"></div></div>
-        <div class="muted" style="margin-top:8px">IP·개인정보는 저장하지 않습니다. 언어·시간대·이동 경로는 2026-10-28 이후 방문부터 보입니다.</div>
+        <div class="muted" style="margin-top:8px">IP·개인정보는 저장하지 않습니다. 이어 본 페이지(이동 경로)는 2026-12-28 방문부터 남아 있습니다. 모든 기록은 2년 동안 보관합니다.</div>
       </div>
       <div class="panel wide">
         <h3>봇 차단 기록 <span class="muted" style="font-weight:400">· 선택일 · 사람 통계에서 뺀 접속 (최근 150건)</span></h3>
@@ -424,38 +437,65 @@ function switchTab(name){
 }
 
 /* ---- 대시보드 ---- */
-var _trend = [];
+var _trend = [], _sel = '', _today = '', _seq = 0;
+var DAYS = 14, FIRST = '2026-11-01', KEEP_DAYS = 730;   // FIRST: 남아 있는 가장 오래된 날짜
+function addDay(d, n){ return new Date(Date.parse(d) + n*86400000).toISOString().slice(0,10); }
+function kToday(){ return new Date(Date.now() + 9*3600000).toISOString().slice(0,10); }
+function minDate(){ var m = addDay(_today || kToday(), 1-KEEP_DAYS); return m > FIRST ? m : FIRST; }
+function md(d){ return Number(d.slice(5,7)) + '월 ' + Number(d.slice(8)) + '일'; }
 function loadDash(dateStr){
-  var q = 'overview&days=14' + (dateStr ? '&date='+dateStr : '');
+  // 고른 날짜가 최근 14일보다 앞이면, 그 날짜가 가운데쯤 오는 14일을 보여 준다
+  var today = kToday(), q = 'overview&days=' + DAYS, seq = ++_seq;
+  if (dateStr){
+    q += '&date=' + dateStr;
+    if (dateStr < addDay(today, 1-DAYS)){
+      var inView = _trend.length && _trend[0].date <= dateStr && dateStr <= _trend[_trend.length-1].date;
+      var end = inView ? _trend[_trend.length-1].date : addDay(dateStr, 6);
+      var firstEnd = addDay(minDate(), DAYS-1);   // 기록이 없는 앞쪽 날짜는 보여 주지 않는다
+      if (end < firstEnd) end = firstEnd;
+      q += '&end=' + (end > today ? today : end);
+    }
+  }
   api(q).then(function(d){
+    if (seq !== _seq) return;   // 빠르게 여러 번 누르면 마지막 것만 그린다
     _trend = d.trend || [];
+    _today = d.today || today;
+    _sel = d.detailDate;
+    var recent = _trend.length && _trend[_trend.length-1].date === _today;
+    var span = recent ? DAYS + '일' : (_trend.length ? _trend[0].date.slice(5).replace('-','/') + '~' + _trend[_trend.length-1].date.slice(5).replace('-','/') : '');
+    document.getElementById('trendTitle').textContent = recent ? '최근 ' + DAYS + '일 방문 추이' : md(_trend[0].date) + ' ~ ' + md(_trend[_trend.length-1].date) + ' 방문 추이';
     var totalPV = _trend.reduce(function(s,x){return s+x.pv;},0);
     document.getElementById('statRow').innerHTML =
       statCard('선택일 페이지뷰', d.selPv||0) +
       statCard('선택일 순방문', d.selUv||0) +
-      statCard('14일 총 PV', totalPV) +
+      statCard(span+' 총 PV', totalPV) +
       statCard('선택일 봇 차단', d.botCount||0) +
-      statCard((d.days||14)+'일 「한 장의 목차」 신청', (d.cvTotals||{})['워크숍 신청서 제출']||0) +
-      statCard((d.days||14)+'일 「한 해의 기록」 신청', (d.cvTotals||{})['기록 신청서 제출']||0) +
-      statCard((d.days||14)+'일 「한 권의 정치」 신청', (d.cvTotals||{})['출판 신청서 제출']||0) +
-      statCard((d.days||14)+'일 일정 예약 완료', (d.cvTotals||{})['일정 예약 완료']||0);
+      statCard(span+' 「한 장의 목차」 신청', (d.cvTotals||{})['워크숍 신청서 제출']||0) +
+      statCard(span+' 「한 해의 기록」 신청', (d.cvTotals||{})['기록 신청서 제출']||0) +
+      statCard(span+' 「한 권의 정치」 신청', (d.cvTotals||{})['출판 신청서 제출']||0) +
+      statCard(span+' 일정 예약 완료', (d.cvTotals||{})['일정 예약 완료']||0);
     renderTrend(_trend, d.detailDate);
-    fillDateSelect(_trend, d.detailDate);
+    setDateNav();
     renderDetail(d);
-  }).catch(function(){ toast('통계를 불러오지 못했습니다'); });
+  }).catch(function(){ if (seq === _seq) toast('통계를 불러오지 못했습니다'); });
 }
-function loadDetail(dateStr){ loadDash(dateStr); }
-function fillDateSelect(trend, sel){
+function loadDetail(dateStr){ pickDate(dateStr); }
+function pickDate(v){
+  // 숫자를 직접 치는 중간 값이나 기록이 없는 날짜는 무시한다
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v < minDate() || v > kToday()) return;
+  loadDash(v);
+}
+function moveDay(n){ if (_sel) pickDate(addDay(_sel, n)); }
+function setDateNav(){
   var el = document.getElementById('dateSel');
-  var todayStr = trend.length ? trend[trend.length-1].date : '';
-  el.innerHTML = trend.slice().reverse().map(function(t){
-    var label = t.date + (t.date===todayStr ? ' (오늘)' : '');
-    return '<option value="'+t.date+'"'+(t.date===sel?' selected':'')+'>'+label+'</option>';
-  }).join('');
+  el.min = minDate(); el.max = _today; el.value = _sel;
+  document.getElementById('datePrev').disabled = _sel <= el.min;
+  document.getElementById('dateNext').disabled = _sel >= _today;
+  document.getElementById('dateToday').disabled = _sel === _today;
 }
 function renderDetail(d){
   var dims = d.dims || {};
-  var label = d.detailDate + ' · PV '+(d.selPv||0)+' · UV '+(d.selUv||0);
+  var label = d.detailDate + ' (' + '일월화수목금토'[new Date(d.detailDate).getUTCDay()] + ') · PV '+(d.selPv||0)+' · UV '+(d.selUv||0);
   document.getElementById('dateSummary').textContent = label;
   renderDim('dimLang', dims.lang);
   renderDim('dimSrc', dims.src, false, 14);
